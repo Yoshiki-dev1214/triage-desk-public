@@ -2,7 +2,13 @@
 
 不動産の現場（賃貸・売買・管理）に届く問い合わせ・トラブル連絡文をAIが読み取り、**カテゴリ分類**と**緊急度判定**を自動で行い、対応の優先順位づけと見落とし防止を実現するWebツールです。
 
-> スクリーンショットは準備中です。
+![トップ画面](public/screenshots/01-top.png)
+
+![AIによる判定結果](public/screenshots/02-result.png)
+
+![案件ダッシュボード](public/screenshots/03-dashboard.png)
+
+![入居者チャットのAI自動応答](public/screenshots/04-chat.png)
 
 ## 課題
 
