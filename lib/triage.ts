@@ -1,7 +1,28 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { TriageResult } from "@/lib/types";
+import { kvIncr, kvPExpire } from "@/lib/kv";
 
 const anthropic = new Anthropic();
+
+// IPごとのレート制限だけだと、多数の異なるIP(botや想定外のアクセス集中)から
+// 叩かれた場合に総コストの歯止めにならない。ポートフォリオ公開時の想定外課金を
+// 防ぐため、日次の総呼び出し回数にも上限を設ける。
+const DAILY_CALL_LIMIT = Number(process.env.TRIAGE_DAILY_CALL_LIMIT ?? 300);
+const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+async function assertWithinDailyBudget(): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const key = `budget:classify-daily:${today}`;
+  const count = await kvIncr(key);
+  if (count === 1) {
+    await kvPExpire(key, DAILY_WINDOW_MS);
+  }
+  if (count > DAILY_CALL_LIMIT) {
+    throw new TriageClassificationError(
+      "本日のAI判定利用上限に達しました。時間をおいて再度お試しください"
+    );
+  }
+}
 
 export const CATEGORIES = [
   "水回り",
@@ -80,6 +101,8 @@ export class TriageClassificationError extends Error {}
 // 相談文をClaude APIで分類する。/api/triage と /api/chat/start の両方から共有される。
 // 呼び出し元でtry/catchし、失敗理由に応じたHTTPレスポンスを組み立てること。
 export async function classifyComplaint(text: string): Promise<TriageResult> {
+  await assertWithinDailyBudget();
+
   let message: Anthropic.Message;
   try {
     message = await anthropic.messages.create({

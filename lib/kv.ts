@@ -8,14 +8,12 @@ let client: Redis | null = null;
 // importするだけで巻き添えで壊れてしまうため、実際にKVへアクセスする瞬間まで遅らせる。
 function getRedis(): Redis {
   if (client) return client;
-  // Vercelの新しいRedisストレージ連携はTCP接続文字列（KV_REDIS_URL、または
-  // 標準名のREDIS_URL）を発行する。旧Upstash REST API方式（KV_REST_API_URL等）
-  // ではないため、ioredisで通常のRedisプロトコル接続として扱う。
-  const url = process.env.KV_REDIS_URL ?? process.env.REDIS_URL;
+  // Upstash for Redis（Vercel Marketplace連携）はTCP接続文字列をREDIS_URLとして
+  // 発行する。REST API方式（KV_REST_API_URL等）は使わず、ioredisで通常の
+  // Redisプロトコル接続として扱う。
+  const url = process.env.REDIS_URL;
   if (!url) {
-    throw new Error(
-      "Redis接続用の環境変数が設定されていません（KV_REDIS_URL、またはREDIS_URL）"
-    );
+    throw new Error("Redis接続用の環境変数REDIS_URLが設定されていません");
   }
   client = new Redis(url, { maxRetriesPerRequest: 3 });
   return client;
