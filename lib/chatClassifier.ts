@@ -76,7 +76,8 @@ export type ChatClassificationResult = {
 function buildContext(
   initialComplaint: string,
   history: ChatMessage[],
-  newMessageText: string
+  newMessageText: string,
+  hasPhoto: boolean
 ): string {
   const senderLabel: Record<ChatMessage["sender"], string> = {
     tenant: "入居者",
@@ -85,12 +86,15 @@ function buildContext(
   };
   const historyLines = history
     .slice(-10)
-    .map((m) => `${senderLabel[m.sender]}：${m.text}`)
+    .map(
+      (m) =>
+        `${senderLabel[m.sender]}${m.photoUrl ? "（写真添付あり）" : ""}：${m.text}`
+    )
     .join("\n");
   return [
     `最初の相談内容：${initialComplaint}`,
     historyLines && `これまでのやり取り：\n${historyLines}`,
-    `直近の入居者メッセージ（判定対象）：${newMessageText}`,
+    `直近の入居者メッセージ（判定対象）${hasPhoto ? "（写真添付あり。写真の依頼は不要）" : ""}：${newMessageText}`,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n\n");
@@ -104,8 +108,9 @@ export async function classifyChatMessage(params: {
   initialComplaint: string;
   history: ChatMessage[];
   newMessageText: string;
+  hasPhoto?: boolean;
 }): Promise<ChatClassificationResult> {
-  const { initialComplaint, history, newMessageText } = params;
+  const { initialComplaint, history, newMessageText, hasPhoto = false } = params;
 
   const keywordHit = findKeywordHit(newMessageText);
   if (keywordHit) {
@@ -128,7 +133,7 @@ export async function classifyChatMessage(params: {
       messages: [
         {
           role: "user",
-          content: buildContext(initialComplaint, history, newMessageText),
+          content: buildContext(initialComplaint, history, newMessageText, hasPhoto),
         },
       ],
     });

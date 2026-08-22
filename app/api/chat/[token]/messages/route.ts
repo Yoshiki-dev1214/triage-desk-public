@@ -64,7 +64,7 @@ export async function POST(
     );
   }
 
-  const text = (body as { text?: unknown })?.text;
+  const { text, photoUrl } = body as { text?: unknown; photoUrl?: unknown };
   if (
     typeof text !== "string" ||
     text.trim().length === 0 ||
@@ -76,6 +76,24 @@ export async function POST(
     );
   }
 
+  // photoUrlは/api/chat/[token]/photoが発行したVercel Blobの公開URLのみを受け付ける。
+  // 任意の外部URLを紛れ込ませられないよう、ホスト名で検証する。
+  let validatedPhotoUrl: string | undefined;
+  if (photoUrl !== undefined) {
+    if (typeof photoUrl !== "string") {
+      return NextResponse.json({ error: "photoUrlが不正です" }, { status: 400 });
+    }
+    try {
+      const host = new URL(photoUrl).host;
+      if (!host.endsWith(".public.blob.vercel-storage.com")) {
+        throw new Error("invalid host");
+      }
+      validatedPhotoUrl = photoUrl;
+    } catch {
+      return NextResponse.json({ error: "photoUrlが不正です" }, { status: 400 });
+    }
+  }
+
   const history = await listMessages(caseId);
 
   let classification;
@@ -84,6 +102,7 @@ export async function POST(
       initialComplaint: triageCase.text,
       history,
       newMessageText: text,
+      hasPhoto: validatedPhotoUrl !== undefined,
     });
   } catch (err) {
     if (err instanceof ChatClassificationError) {
@@ -99,6 +118,7 @@ export async function POST(
     sender: "tenant",
     text,
     sentAt: now,
+    photoUrl: validatedPhotoUrl,
     classification: {
       tier: classification.tier,
       requiresHuman: classification.requiresHuman,

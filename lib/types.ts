@@ -75,4 +75,6 @@ export type ChatMessage = {
   isAutoReply?: boolean;
   // sender === "staff" のメッセージが訪問・工事予定日の確定連絡であることを示す。
   isScheduleFinalization?: boolean;
+  // 入居者が添付した現地写真のURL（Vercel Blob）。
+  photoUrl?: string;
 };

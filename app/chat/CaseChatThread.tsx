@@ -54,7 +54,7 @@ function MessageBubble({
         )}
       </div>
       <div
-        className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
+        className={`flex max-w-[85%] flex-col gap-2 rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
           own
             ? "bg-zinc-900 text-white dark:bg-zinc-50 dark:text-zinc-900"
             : message.sender === "ai"
@@ -62,6 +62,14 @@ function MessageBubble({
               : "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
         }`}
       >
+        {message.photoUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={message.photoUrl}
+            alt="入居者が添付した現地写真"
+            className="max-h-64 max-w-full rounded-md object-contain"
+          />
+        )}
         {message.text}
       </div>
       {pending && (
@@ -83,23 +91,27 @@ export function CaseChatThread({
   error,
   onFinalizeSchedule,
   finalizingSchedule,
+  allowPhotoAttachment,
 }: {
   messages: ChatMessage[];
   viewer: Viewer;
-  onSend: (text: string) => void;
+  onSend: (text: string, photoFile?: File | null) => void;
   sending: boolean;
   error?: string | null;
   onFinalizeSchedule?: (date: string, text: string) => void;
   finalizingSchedule?: boolean;
+  allowPhotoAttachment?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [scheduleDate, setScheduleDate] = useState("");
   const [scheduleText, setScheduleText] = useState("");
 
   const handleSend = () => {
     if (text.trim().length === 0) return;
-    onSend(text);
+    onSend(text, photoFile);
     setText("");
+    setPhotoFile(null);
   };
 
   return (
@@ -122,6 +134,34 @@ export function CaseChatThread({
 
       {error && (
         <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+      )}
+
+      {allowPhotoAttachment && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="cursor-pointer rounded-full border border-zinc-300 px-3 py-1 text-xs text-zinc-700 transition-colors hover:border-zinc-500 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900">
+            写真を添付する
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
+              className="hidden"
+            />
+          </label>
+          {photoFile && (
+            <>
+              <span className="text-xs text-zinc-600 dark:text-zinc-300">
+                選択中：{photoFile.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPhotoFile(null)}
+                className="text-xs text-zinc-400 underline-offset-2 hover:text-zinc-600 hover:underline dark:hover:text-zinc-200"
+              >
+                取り消す
+              </button>
+            </>
+          )}
+        </div>
       )}
 
       <div className="flex gap-2">

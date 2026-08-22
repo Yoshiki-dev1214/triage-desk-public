@@ -46,14 +46,30 @@ export default function TenantChatPage({
     };
   }, [token]);
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, photoFile?: File | null) => {
     setSending(true);
     setSendError(null);
     try {
+      let photoUrl: string | undefined;
+      if (photoFile) {
+        const uploadForm = new FormData();
+        uploadForm.append("file", photoFile);
+        const uploadRes = await fetch(`/api/chat/${token}/photo`, {
+          method: "POST",
+          body: uploadForm,
+        });
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok) {
+          setSendError(uploadData.error ?? "写真のアップロードに失敗しました");
+          return;
+        }
+        photoUrl = uploadData.url;
+      }
+
       const res = await fetch(`/api/chat/${token}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, photoUrl }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -106,6 +122,7 @@ export default function TenantChatPage({
           onSend={handleSend}
           sending={sending}
           error={sendError}
+          allowPhotoAttachment
         />
 
         <p className="text-xs text-zinc-400 dark:text-zinc-500">
