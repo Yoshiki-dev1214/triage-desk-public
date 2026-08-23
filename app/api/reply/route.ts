@@ -1,7 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import {
-  createRateLimiter,
+  createDailyBudgetLimiter,
+  createKvRateLimiter,
   extractClientIp,
   validateSameOriginRequest,
 } from "@/lib/apiGuard";
@@ -11,13 +12,23 @@ export const runtime = "nodejs";
 const MAX_FIELD_LENGTH = 2000;
 const RATE_LIMIT_MAX_REQUESTS = 5;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+// スタッフダッシュボード専用機能でproxy.tsのStaff Basic認証対象だが、
+// 他のClaude呼び出しendpoint同様に日次予算で総コストを頭打ちにする
+// （認証情報漏洩時の多重防御）。呼び出し頻度は/api/triageより低い想定のため
+// 上限も控えめにしている。
+const REPLY_DAILY_CALL_LIMIT = Number(process.env.REPLY_DAILY_CALL_LIMIT ?? 200);
 
 const anthropic = new Anthropic();
 
-const isRateLimited = createRateLimiter(
+// インメモリ版はサーバーレスインスタンスごとに独立し、複数インスタンスが
+// 立ち上がる高負荷時に実効上限が人数分に膨らみClaude API課金の抜け道になるため、
+// 他のClaude呼び出しendpointと同様にインスタンス横断で共有されるKV版に統一する。
+const isRateLimited = createKvRateLimiter(
+  "reply",
   RATE_LIMIT_MAX_REQUESTS,
   RATE_LIMIT_WINDOW_MS
 );
+const isOverDailyBudget = createDailyBudgetLimiter("reply-daily", REPLY_DAILY_CALL_LIMIT);
 
 const SYSTEM_PROMPT = `あなたは不動産管理会社の担当者に代わって、入居者・顧客への連絡文（下書き）を作成するアシスタントです。
 
@@ -56,7 +67,7 @@ export async function POST(request: NextRequest) {
 
   const ip = extractClientIp(request);
 
-  if (isRateLimited(ip)) {
+  if (await isRateLimited(ip)) {
     return NextResponse.json(
       { error: "リクエストが多すぎます。しばらく待ってから再度お試しください" },
       { status: 429 }
@@ -79,6 +90,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       { error: "text は必須の文字列です" },
       { status: 400 }
+    );
+  }
+
+  if (await isOverDailyBudget()) {
+    return NextResponse.json(
+      { error: "本日のAI返信文生成の利用上限に達しました。時間をおいて再度お試しください" },
+      { status: 429 }
     );
   }
 

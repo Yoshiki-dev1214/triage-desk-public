@@ -1,7 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage, ChatMessageTier } from "@/lib/types";
+import { createDailyBudgetLimiter } from "@/lib/apiGuard";
 
 const anthropic = new Anthropic();
+
+// /api/chat/[token]/messages はtoken単位のレート制限（5req/60s）はあるが、
+// 1つの有効tokenを使い続けられれば1日あたりの呼び出し回数に歯止めがなかった。
+// 会話は1案件につき複数メッセージが往復する前提のため、triageの日次予算とは
+// 別枠で、チャット分類専用の日次上限を設ける。
+const CHAT_DAILY_CALL_LIMIT = Number(process.env.CHAT_DAILY_CALL_LIMIT ?? 500);
+const isOverChatDailyBudget = createDailyBudgetLimiter(
+  "chat-classify-daily",
+  CHAT_DAILY_CALL_LIMIT
+);
 
 // 層2：LLM呼び出し前の決定的バックストップ。契約・金銭・法律に関連する代表的な語を
 // 部分一致でチェックし、ヒットすれば問答無用でエスカレーション確定・LLM呼び出しは
@@ -120,6 +131,12 @@ export async function classifyChatMessage(params: {
       escalationReason: "禁止ワード検出",
       keywordHit,
     };
+  }
+
+  if (await isOverChatDailyBudget()) {
+    throw new ChatClassificationError(
+      "本日のAI応答利用上限に達しました。時間をおいて再度お試しください"
+    );
   }
 
   let message: Anthropic.Message;

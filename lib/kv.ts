@@ -11,9 +11,14 @@ function getRedis(): Redis {
   // Upstash for Redis（Vercel Marketplace連携）はTCP接続文字列をREDIS_URLとして
   // 発行する。REST API方式（KV_REST_API_URL等）は使わず、ioredisで通常の
   // Redisプロトコル接続として扱う。
-  const url = process.env.REDIS_URL;
+  // Vercel Marketplace経由のUpstash for Redis連携は環境によって
+  // REDIS_URL / KV_REDIS_URL のどちらの名前で変数を発行するかが異なるため、
+  // 両対応にしておく（本番でどちらか片方しか無く接続できない事故を防ぐ）。
+  const url = process.env.REDIS_URL ?? process.env.KV_REDIS_URL;
   if (!url) {
-    throw new Error("Redis接続用の環境変数REDIS_URLが設定されていません");
+    throw new Error(
+      "Redis接続用の環境変数（REDIS_URL または KV_REDIS_URL）が設定されていません"
+    );
   }
   client = new Redis(url, { maxRetriesPerRequest: 3 });
   return client;
@@ -56,9 +61,16 @@ export async function listMessages(caseId: string): Promise<ChatMessage[]> {
   return raw.map((entry) => JSON.parse(entry) as ChatMessage);
 }
 
+// returnTokenはURL経由で入居者に配布される再訪問用の鍵のため、漏洩時の
+// 無期限アクセスを防ぐ目的でTTLを設ける。案件対応が長引くケースを考慮し、
+// 「訪問完了まで十分」な期間として30日を設定している。
+const RETURN_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 export async function createReturnToken(caseId: string): Promise<string> {
   const token = crypto.randomUUID();
-  await getRedis().set(TOKEN_KEY(token), caseId);
+  const key = TOKEN_KEY(token);
+  await getRedis().set(key, caseId);
+  await getRedis().pexpire(key, RETURN_TOKEN_TTL_MS);
   return token;
 }
 

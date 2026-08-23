@@ -1,23 +1,18 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { TriageResult } from "@/lib/types";
-import { kvIncr, kvPExpire } from "@/lib/kv";
+import { createDailyBudgetLimiter } from "@/lib/apiGuard";
 
 const anthropic = new Anthropic();
 
 // IPごとのレート制限だけだと、多数の異なるIP(botや想定外のアクセス集中)から
 // 叩かれた場合に総コストの歯止めにならない。ポートフォリオ公開時の想定外課金を
 // 防ぐため、日次の総呼び出し回数にも上限を設ける。
+// /api/triage と /api/chat/start の両方（= classifyComplaint呼び出し）で共有する。
 const DAILY_CALL_LIMIT = Number(process.env.TRIAGE_DAILY_CALL_LIMIT ?? 300);
-const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const isOverDailyBudget = createDailyBudgetLimiter("classify-daily", DAILY_CALL_LIMIT);
 
 async function assertWithinDailyBudget(): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10);
-  const key = `budget:classify-daily:${today}`;
-  const count = await kvIncr(key);
-  if (count === 1) {
-    await kvPExpire(key, DAILY_WINDOW_MS);
-  }
-  if (count > DAILY_CALL_LIMIT) {
+  if (await isOverDailyBudget()) {
     throw new TriageClassificationError(
       "本日のAI判定利用上限に達しました。時間をおいて再度お試しください"
     );

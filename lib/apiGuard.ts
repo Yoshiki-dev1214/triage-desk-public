@@ -89,3 +89,21 @@ export function createKvRateLimiter(
     return count > maxRequests;
   };
 }
+
+const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// IP/token単位のレート制限だけでは、多数の異なるIPやtoken（分散した連打・
+// 漏洩トークンの長時間利用など）から呼ばれた場合に総コストの歯止めにならない。
+// Claude APIを呼び出すendpointごとに、budget名単位で1日の総呼び出し回数を
+// キャップすることで、レート制限をすり抜けても最終的な課金上限を保証する。
+export function createDailyBudgetLimiter(budgetName: string, dailyLimit: number) {
+  return async function isOverDailyBudget(): Promise<boolean> {
+    const today = new Date().toISOString().slice(0, 10);
+    const key = `budget:${budgetName}:${today}`;
+    const count = await kvIncr(key);
+    if (count === 1) {
+      await kvPExpire(key, DAILY_WINDOW_MS);
+    }
+    return count > dailyLimit;
+  };
+}
