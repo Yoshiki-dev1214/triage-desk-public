@@ -2,6 +2,24 @@
 
 不動産の現場（賃貸・売買・管理）に届く問い合わせ・トラブル連絡文をAIが読み取り、**カテゴリ分類**と**緊急度判定**を自動で行い、対応の優先順位づけと見落とし防止を実現するWebツールです。
 
+## Demo
+
+https://triage-desk-gamma.vercel.app/
+
+※スタッフ画面（`/`）はBasic認証が必要です。入居者向けチャット（`/chat/new`）は認証不要で試せます。
+
+## Tech
+
+Next.js（App Router）/ TypeScript / Claude API / Redis / Vercel Blob / Vitest / GitHub Actions
+
+## Key Points
+
+- 不動産実務の判断基準をAIのトリアージ・エスカレーション判定基準へ反映
+- Claude Tool Use（forced tool call）+ runtime validationで構造化出力を安定化
+- Human-in-the-loop：危険ワードのバックストップを併用し、判定が割れたら安全側（人間対応）へ
+- Staff / Tenant / Cronでセキュリティ制御を分離（Basic認証 / returnToken・Same-Origin / CRON_SECRET）
+- 45件の自動テスト + GitHub Actions CI（lint → typecheck → test → build）
+
 ![トップ画面](public/screenshots/01-top.png)
 
 ![AIによる判定結果](public/screenshots/02-result.png)
@@ -42,9 +60,7 @@
 3. カテゴリ・緊急度・判定理由・推奨アクションが表示される
 4. 「案件として登録」でダッシュボードに永続化される。入居者チャット経由の相談も同じダッシュボードに並ぶ
 
-公開URL：https://triage-desk-gamma.vercel.app/
-
-スタッフ画面（`/`）とスタッフダッシュボード専用API（`/api/staff/*`、`/api/triage`、`/api/reply`）はBasic認証で保護されているため、公開URLのトップページはログインを求められます（下記「セキュリティ・運用上の制限」を参照）。入居者向けチャット（`/chat/*`、`/api/chat/*`）はトークンURL単位で個別にアクセスする設計のため、Staff Basic認証の対象外です（別途returnToken・Same-Origin検証・Rate Limitで保護）。
+公開URLのトップページ（スタッフ画面）はBasic認証が必要です。認証境界の詳細は下記「セキュリティ・運用上の制限」を参照してください。
 
 ## 技術構成
 
@@ -64,6 +80,12 @@
 - **AI判定を最終権威にしない設計**：チャット分類は`requiresHuman`をAIに判定させつつ、危険度の高いキーワード（水漏れ・ガス臭等）はキーワードバックストップとして別途強制的にエスカレーション扱いにする。AIが安全側に倒すよう、判定が割れた場合は人間対応を優先する。
 - **公開URLゆえの悪用・コスト対策**：入力文字数の上限（2000字）、全endpointでインスタンス横断のRedis共有レート制限、Claude APIを呼ぶ機能（トリアージ判定／チャット応答分類／返信文生成）ごとに独立した日次呼び出し上限、Anthropicコンソールでのスペンド上限設定を実施している。日次上限はendpoint単位でリスクベースに設計しており、詳細は`docs/RATE_LIMIT_AUDIT.md`を参照。
 
+## 開発プロセス
+
+本プロジェクトはAnthropicのagentic coding CLIである**Claude Code**を使って設計・実装しました。業務要件・判定基準の設計は開発者自身が行い、実装はClaude Codeと協働しています。
+
+品質担保のため、開発者自身のレビューに加えて**GPT-5.5 Codexによる独立した第三者レビュー**を2回実施しました。1回目のレビューでStaff APIの全公開などP0を検出・修正し、2回目のレビューで残っていた「`/api/triage`・`/api/reply`がStaff認証の対象外」というP1を最終的に解消しています。現時点でP0・P1は0件です。
+
 ## セキュリティ・運用上の制限
 
 ポートフォリオ公開デモとしての現在の状態を正直に書きます。認証・オリジン検証・レート制限・日次予算はそれぞれ独立したSecurity Controlであり、いずれか1つで他を代替しているわけではありません。
@@ -81,7 +103,7 @@
 
 ## テスト
 
-Vitestによるユニットテストを整備しています（`npm test`）。Claude API呼び出しはモックし、実際の課金・ネットワークアクセスなしで検証します。
+Vitestによるユニットテストを45件整備しています（`npm test`、全PASS）。Claude API呼び出しはモックし、実際の課金・ネットワークアクセスなしで検証します。
 
 - `lib/apiGuard.test.ts`：Same-Origin検証、インメモリ／KV共有レート制限
 - `lib/triage.test.ts`：AI判定結果のruntime validation、enum外出力時のエラー処理、日次呼び出し上限
